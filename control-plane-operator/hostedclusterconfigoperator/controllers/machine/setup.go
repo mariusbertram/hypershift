@@ -3,6 +3,7 @@ package machine
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	hyperv1 "github.com/openshift/hypershift/api/hypershift/v1beta1"
 	"github.com/openshift/hypershift/control-plane-operator/hostedclusterconfigoperator/operator"
@@ -10,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
@@ -30,15 +32,19 @@ import (
 )
 
 const (
-	machineInfraRefIndex      = "spec.infrastructureRef.name"
-	tenantServiceNameLabelKey = "cluster.x-k8s.io/tenant-service-name"
-	clusterNameLabelKey       = "cluster.x-k8s.io/cluster-name"
+	machineInfraRefIndex           = "spec.infrastructureRef.name"
+	tenantServiceNameLabelKey      = "cluster.x-k8s.io/tenant-service-name"
+	tenantServiceNamespaceLabelKey = "cluster.x-k8s.io/tenant-service-namespace"
+	clusterNameLabelKey            = "cluster.x-k8s.io/cluster-name"
 )
 
 type reconciler struct {
 	client              client.Client
 	kubevirtInfraClient client.Client
-	hcpKey              client.ObjectKey
+	// tenantClient reads the hosted cluster's EndpointSlices, trimmed to
+	// their service name label and endpoint placement.
+	tenantClient client.Reader
+	hcpKey       client.ObjectKey
 	upsert.CreateOrUpdateProvider
 }
 
@@ -98,9 +104,28 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 	if err != nil {
 		return fmt.Errorf("failed to create kubevirt infra uncached client: %w", err)
 	}
+	// The manager's cache only holds objects labeled for the HCCO, so tenant
+	// EndpointSlices get a dedicated cache. It is added to the manager, so it
+	// only runs while this replica leads.
+	tenantCache, err := cache.New(opts.Manager.GetConfig(), cache.Options{
+		HTTPClient: opts.Manager.GetHTTPClient(),
+		Scheme:     opts.Manager.GetScheme(),
+		Mapper:     opts.Manager.GetRESTMapper(),
+		ByObject: map[client.Object]cache.ByObject{
+			&discoveryv1.EndpointSlice{}: {Transform: trimTenantEndpointSlice},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("failed building tenant endpoint slice cache: %w", err)
+	}
+	if err := opts.Manager.Add(tenantCache); err != nil {
+		return fmt.Errorf("failed adding tenant endpoint slice cache: %w", err)
+	}
+
 	r := &reconciler{
 		client:                 opts.CPCluster.GetClient(),
 		kubevirtInfraClient:    kubevirtInfraClient,
+		tenantClient:           tenantCache,
 		hcpKey:                 hcpKey,
 		CreateOrUpdateProvider: opts.TargetCreateOrUpdateProvider,
 	}
@@ -120,21 +145,7 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 		_ = kubevirtInfraCache.Start(ctx)
 	}()
 	allNodes := func(watchContext context.Context, obj client.Object) []reconcile.Request {
-		machineList := &capiv1.MachineList{}
-		if err := r.client.List(watchContext, machineList); err != nil {
-			log.Error(err, "failed listing machines at kubevirt service watch function")
-			return nil
-		}
-		requests := []reconcile.Request{}
-		for _, machine := range machineList.Items {
-			requests = append(requests, reconcile.Request{
-				NamespacedName: types.NamespacedName{
-					Namespace: machine.Namespace,
-					Name:      machine.Name,
-				},
-			})
-		}
-		return requests
+		return r.allMachines(watchContext)
 	}
 	isKCCMService := predicate.NewPredicateFuncs(func(obj client.Object) bool {
 		serviceLabels := obj.GetLabels()
@@ -153,6 +164,12 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 	})
 	if err := c.Watch(source.Kind[client.Object](kubevirtInfraCache, &corev1.Service{}, handler.EnqueueRequestsFromMapFunc(allNodes), isKCCMService)); err != nil {
 		return fmt.Errorf("failed to watch kubevirt services: %w", err)
+	}
+
+	// Reconcile the Machines when the tenant endpoints of a Service with an
+	// externalTrafficPolicy Local mirror change node or readiness.
+	if err := c.Watch(source.Kind[client.Object](tenantCache, &discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.machinesForTenantEndpointSlice(hcp)), tenantEndpointPlacementPredicate())); err != nil {
+		return fmt.Errorf("failed to watch tenant endpoint slices: %w", err)
 	}
 
 	// Reconcile the corresponding Machine when its VMI changes placement.
@@ -206,4 +223,97 @@ func machineInfraRefKeys(obj client.Object) []string {
 		return nil
 	}
 	return []string{machine.Spec.InfrastructureRef.Name}
+}
+
+func (r *reconciler) allMachines(ctx context.Context) []reconcile.Request {
+	machineList := &capiv1.MachineList{}
+	if err := r.client.List(ctx, machineList); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "failed listing machines at kubevirt watch function")
+		return nil
+	}
+	requests := []reconcile.Request{}
+	for _, machine := range machineList.Items {
+		requests = append(requests, reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Namespace: machine.Namespace,
+				Name:      machine.Name,
+			},
+		})
+	}
+	return requests
+}
+
+// machinesForTenantEndpointSlice requeues every Machine when a tenant
+// EndpointSlice belongs to a Service whose mirror needs tenant endpoint
+// locality, since the change can add or remove any Machine's endpoint.
+func (r *reconciler) machinesForTenantEndpointSlice(hcp *hyperv1.HostedControlPlane) handler.MapFunc {
+	return func(ctx context.Context, obj client.Object) []reconcile.Request {
+		serviceName := obj.GetLabels()[discoveryv1.LabelServiceName]
+		if serviceName == "" {
+			return nil
+		}
+		services := &corev1.ServiceList{}
+		if err := r.kubevirtInfraClient.List(ctx, services, client.InNamespace(kubevirtInfraNamespace(hcp)), client.MatchingLabels{
+			tenantServiceNameLabelKey:      serviceName,
+			tenantServiceNamespaceLabelKey: obj.GetNamespace(),
+			clusterNameLabelKey:            hcp.Labels[clusterNameLabelKey],
+		}); err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "failed listing kubevirt services at tenant endpoint slice watch function")
+			return nil
+		}
+		for i := range services.Items {
+			if requiresTenantEndpointLocality(&services.Items[i]) {
+				return r.allMachines(ctx)
+			}
+		}
+		return nil
+	}
+}
+
+// tenantEndpointPlacementPredicate drops tenant EndpointSlice updates that do
+// not change on which nodes the Service has ready or serving endpoints.
+func tenantEndpointPlacementPredicate() predicate.Predicate {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldSlice, okOld := e.ObjectOld.(*discoveryv1.EndpointSlice)
+			newSlice, okNew := e.ObjectNew.(*discoveryv1.EndpointSlice)
+			if !okOld || !okNew {
+				return true
+			}
+			return !maps.Equal(tenantEndpointsByNode([]discoveryv1.EndpointSlice{*oldSlice}), tenantEndpointsByNode([]discoveryv1.EndpointSlice{*newSlice}))
+		},
+	}
+}
+
+// trimTenantEndpointSlice keeps only what endpoint locality needs, so caching
+// every EndpointSlice of the hosted cluster stays small.
+func trimTenantEndpointSlice(obj interface{}) (interface{}, error) {
+	slice, ok := obj.(*discoveryv1.EndpointSlice)
+	if !ok {
+		return obj, nil
+	}
+	trimmed := &discoveryv1.EndpointSlice{
+		TypeMeta: slice.TypeMeta,
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              slice.Name,
+			Namespace:         slice.Namespace,
+			UID:               slice.UID,
+			ResourceVersion:   slice.ResourceVersion,
+			DeletionTimestamp: slice.DeletionTimestamp,
+		},
+		AddressType: slice.AddressType,
+	}
+	if serviceName, ok := slice.Labels[discoveryv1.LabelServiceName]; ok {
+		trimmed.Labels = map[string]string{discoveryv1.LabelServiceName: serviceName}
+	}
+	if len(slice.Endpoints) > 0 {
+		trimmed.Endpoints = make([]discoveryv1.Endpoint, 0, len(slice.Endpoints))
+		for _, endpoint := range slice.Endpoints {
+			trimmed.Endpoints = append(trimmed.Endpoints, discoveryv1.Endpoint{
+				NodeName:   endpoint.NodeName,
+				Conditions: endpoint.Conditions,
+			})
+		}
+	}
+	return trimmed, nil
 }

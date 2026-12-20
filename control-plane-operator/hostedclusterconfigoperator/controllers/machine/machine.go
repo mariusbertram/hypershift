@@ -154,6 +154,11 @@ func (r *reconciler) reconcileKubevirtPassthroughService(ctx context.Context, _ 
 		})
 	}
 
+	local, err := r.tenantEndpointsOnMachineNode(ctx, cpService, machine)
+	if err != nil {
+		return err
+	}
+
 	ipAddressesByFamily := map[corev1.IPFamily][]string{
 		corev1.IPv4Protocol: ipv4MachineAddresses,
 		corev1.IPv6Protocol: ipv6MachineAddresses,
@@ -162,7 +167,7 @@ func (r *reconciler) reconcileKubevirtPassthroughService(ctx context.Context, _ 
 		if !serviceHasIPFamily(cpService, ipFamily) {
 			continue
 		}
-		err := r.reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx, machine, cpService, ipFamily, ipAddressesByFamily[ipFamily], ports)
+		err := r.reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx, machine, cpService, ipFamily, ipAddressesByFamily[ipFamily], ports, local)
 		if err != nil {
 			if apierrors.IsNotFound(err) {
 				log.Info(fmt.Sprintf("waiting for kubevirt VM to be created before processing default ingress %s endpoints", ipFamily))
@@ -175,7 +180,11 @@ func (r *reconciler) reconcileKubevirtPassthroughService(ctx context.Context, _ 
 	return nil
 }
 
-func (r *reconciler) reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx context.Context, machine *capiv1.Machine, cpService *corev1.Service, ipFamily corev1.IPFamily, machineAddresses []string, ports []discoveryv1.EndpointPort) error {
+// reconcileKubevirtPassthroughServiceEndpointsByIPFamily writes the Machine's
+// EndpointSlice for one IP family of the mirror Service. A non-nil local
+// restricts the endpoint to Machines whose tenant node runs an endpoint of the
+// tenant Service, see tenantEndpointsOnMachineNode.
+func (r *reconciler) reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx context.Context, machine *capiv1.Machine, cpService *corev1.Service, ipFamily corev1.IPFamily, machineAddresses []string, ports []discoveryv1.EndpointPort, local *tenantLocality) error {
 	log := ctrl.LoggerFrom(ctx)
 	endpointSlice := &discoveryv1.EndpointSlice{
 		ObjectMeta: metav1.ObjectMeta{
@@ -206,7 +215,7 @@ func (r *reconciler) reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx 
 		endpointSlice.Labels[discoveryv1.LabelServiceName] = cpService.Name
 		endpointSlice.Labels[discoveryv1.LabelManagedBy] = managedByValue
 		endpointSlice.AddressType = discoveryv1.AddressType(ipFamily)
-		if len(machineAddresses) > 0 {
+		if len(machineAddresses) > 0 && (local == nil || local.serving) {
 			var nodeName *string
 			vmi := &kubevirtv1.VirtualMachineInstance{}
 			vmiKey := client.ObjectKey{Namespace: cpService.Namespace, Name: machine.Spec.InfrastructureRef.Name}
@@ -220,10 +229,14 @@ func (r *reconciler) reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx 
 				// a serving, terminating endpoint that is local to the node.
 				nodeName = ptr.To(vmi.Status.NodeName)
 			}
+			conditions := machineToEndpointConditions(machine)
+			if local != nil {
+				conditions = local.restrict(conditions)
+			}
 			endpointSlice.Endpoints = []discoveryv1.Endpoint{{
 				Addresses:  machineAddresses,
 				NodeName:   nodeName,
-				Conditions: machineToEndpointConditions(machine),
+				Conditions: conditions,
 			}}
 		} else {
 			endpointSlice.Endpoints = []discoveryv1.Endpoint{}
@@ -236,6 +249,86 @@ func (r *reconciler) reconcileKubevirtPassthroughServiceEndpointsByIPFamily(ctx 
 	}
 	log.Info(fmt.Sprintf("Reconciled kubevirt default ingress %s endpoints", ipFamily), "result", result)
 	return nil
+}
+
+// tenantLocality summarizes the tenant endpoints of a Service on one tenant
+// node.
+type tenantLocality struct {
+	// ready is true when at least one endpoint on the node is ready.
+	ready bool
+	// serving is true when at least one endpoint on the node can still take
+	// traffic, ready or terminating.
+	serving bool
+}
+
+// restrict narrows the Machine's endpoint conditions to what the tenant
+// endpoints on its node can serve. With only terminating tenant endpoints
+// left, the endpoint stays serving and terminating, so kube-proxy can still
+// fall back to it while the tenant pods drain.
+func (l tenantLocality) restrict(conditions discoveryv1.EndpointConditions) discoveryv1.EndpointConditions {
+	return discoveryv1.EndpointConditions{
+		Ready:       ptr.To(ptr.Deref(conditions.Ready, false) && l.ready),
+		Serving:     ptr.To(ptr.Deref(conditions.Serving, false) && l.serving),
+		Terminating: ptr.To(ptr.Deref(conditions.Terminating, false) || !l.ready),
+	}
+}
+
+// requiresTenantEndpointLocality reports whether a mirror Service may only
+// forward to Machines that run an endpoint of its tenant Service. With
+// externalTrafficPolicy Local the tenant node drops NodePort traffic it has no
+// local endpoint for, so the mirror must not announce or forward to such a
+// Machine.
+func requiresTenantEndpointLocality(cpService *corev1.Service) bool {
+	return cpService.Spec.ExternalTrafficPolicy == corev1.ServiceExternalTrafficPolicyLocal &&
+		cpService.Labels[tenantServiceNameLabelKey] != "" &&
+		cpService.Labels[tenantServiceNamespaceLabelKey] != ""
+}
+
+// tenantEndpointsOnMachineNode returns nil when the mirror Service forwards to
+// every Machine. Otherwise it returns what the tenant Service's endpoints on
+// the Machine's tenant node report; a Machine without a node has none.
+func (r *reconciler) tenantEndpointsOnMachineNode(ctx context.Context, cpService *corev1.Service, machine *capiv1.Machine) (*tenantLocality, error) {
+	if !requiresTenantEndpointLocality(cpService) {
+		return nil, nil
+	}
+	local := &tenantLocality{}
+	if !machine.Status.NodeRef.IsDefined() {
+		return local, nil
+	}
+	slices := &discoveryv1.EndpointSliceList{}
+	if err := r.tenantClient.List(ctx, slices,
+		client.InNamespace(cpService.Labels[tenantServiceNamespaceLabelKey]),
+		client.MatchingLabels{discoveryv1.LabelServiceName: cpService.Labels[tenantServiceNameLabelKey]},
+	); err != nil {
+		return nil, fmt.Errorf("failed listing tenant endpoint slices for service %s/%s: %w",
+			cpService.Labels[tenantServiceNamespaceLabelKey], cpService.Labels[tenantServiceNameLabelKey], err)
+	}
+	if summary, ok := tenantEndpointsByNode(slices.Items)[machine.Status.NodeRef.Name]; ok {
+		*local = summary
+	}
+	return local, nil
+}
+
+// tenantEndpointsByNode summarizes tenant endpoints per tenant node. Endpoints
+// not yet placed on a node are skipped.
+func tenantEndpointsByNode(slices []discoveryv1.EndpointSlice) map[string]tenantLocality {
+	byNode := map[string]tenantLocality{}
+	for i := range slices {
+		for _, endpoint := range slices[i].Endpoints {
+			if endpoint.NodeName == nil || *endpoint.NodeName == "" {
+				continue
+			}
+			// Per the EndpointSlice API, an unset ready means ready and an
+			// unset serving defers to ready.
+			ready := ptr.Deref(endpoint.Conditions.Ready, true)
+			serving := ptr.Deref(endpoint.Conditions.Serving, ready)
+			summary := byNode[*endpoint.NodeName]
+			summary.ready = summary.ready || ready
+			summary.serving = summary.serving || serving
+			byNode[*endpoint.NodeName] = summary
+		}
+	}
+	return byNode
 }
 
 func serviceHasIPFamily(service *corev1.Service, ipFamilyToFind corev1.IPFamily) bool {

@@ -529,7 +529,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When a machine is not ready it should mark endpointslices as not ready/not serving",
+			name:             "When a machine is not ready, it should mark endpointslices as not ready/not serving",
 			machines:         pairOfDualStackMachines(capiv1.MachinePhaseRunning, capiv1.MachinePhaseProvisioned),
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService},
@@ -543,7 +543,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When a machine is deleting it should mark endpointslices as not ready, not serving, and terminating",
+			name:             "When a machine is deleting, it should mark endpointslices as not ready, not serving, and terminating",
 			machines:         pairOfDualStackMachines(capiv1.MachinePhaseRunning, capiv1.MachinePhaseDeleting),
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService},
@@ -557,7 +557,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When machines have Ready condition true and no phase it should create ready/serving endpointslices",
+			name:             "When machines have Ready condition true and no phase, it should create ready/serving endpointslices",
 			machines:         pairOfDualStackMachinesWithConditions(readyConditions, readyConditions),
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService},
@@ -571,7 +571,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When machines have Ready condition false and no phase it should create not-ready endpointslices",
+			name:             "When machines have Ready condition false and no phase, it should create not-ready endpointslices",
 			machines:         pairOfDualStackMachinesWithConditions(readyConditions, notReadyConditions),
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService},
@@ -585,7 +585,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When machines have InfrastructureReady and NodeHealthy conditions but no Ready condition it should create ready endpointslices",
+			name:             "When machines have InfrastructureReady and NodeHealthy conditions but no Ready condition, it should create ready endpointslices",
 			machines:         pairOfDualStackMachinesWithConditions(infraAndNodeConditions, infraAndNodeConditions),
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService},
@@ -599,7 +599,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When machine has InfrastructureReady but NodeHealthy is false it should create not-ready endpointslices",
+			name:             "When machine has InfrastructureReady but NodeHealthy is false, it should create not-ready endpointslices",
 			machines:         pairOfDualStackMachinesWithConditions(infraAndNodeConditions, infraOnlyConditions),
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService},
@@ -613,7 +613,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When machines have link-local addresses it should filter them from EndpointSlice endpoints",
+			name:             "When machines have link-local addresses, it should filter them from EndpointSlice endpoints",
 			machines:         machinesWithLinkLocalAddresses,
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService, kccmService},
@@ -631,7 +631,7 @@ func TestReconcileDefaultIngressEndpoints(t *testing.T) {
 			hcp: kubevirtHCP,
 		},
 		{
-			name:             "When machines have multiple same-family InternalIPs it should use only the first per family",
+			name:             "When machines have multiple same-family InternalIPs, it should use only the first per family",
 			machines:         machinesWithExtraInternalIPs,
 			virtualMachines:  pairOfVirtualMachines,
 			services:         []corev1.Service{defaultIngressService, kccmService},
@@ -757,7 +757,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 		wantTerm  bool
 	}{
 		{
-			name: "When phase is Running and no conditions it should be ready and serving",
+			name: "When phase is Running and no conditions, it should be ready and serving",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{Phase: string(capiv1.MachinePhaseRunning)},
 			},
@@ -766,7 +766,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When phase is empty and no conditions it should not be ready",
+			name: "When phase is empty and no conditions, it should not be ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{},
 			},
@@ -775,7 +775,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When Ready condition is true and phase is empty it should be ready",
+			name: "When Ready condition is true and phase is empty, it should be ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Conditions: []metav1.Condition{
@@ -788,7 +788,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When Ready condition is true but phase is Deleting it should be serving but not ready",
+			name: "When Ready condition is true but phase is Deleting, it should be serving but not ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Phase: string(capiv1.MachinePhaseDeleting),
@@ -802,7 +802,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  true,
 		},
 		{
-			name: "When InfrastructureReady and NodeHealthy are true without Ready condition it should be ready",
+			name: "When InfrastructureReady and NodeHealthy are true without Ready condition, it should be ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Conditions: []metav1.Condition{
@@ -816,7 +816,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When InfrastructureReady is true but NodeHealthy is false it should not be ready",
+			name: "When InfrastructureReady is true but NodeHealthy is false, it should not be ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Conditions: []metav1.Condition{
@@ -830,7 +830,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When only InfrastructureReady is true (NodeHealthy absent) and phase is Running it should fall through to phase and be ready",
+			name: "When only InfrastructureReady is true (NodeHealthy absent) and phase is Running, it should fall through to phase and be ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Phase: string(capiv1.MachinePhaseRunning),
@@ -844,7 +844,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When only InfrastructureReady is true (NodeHealthy absent) and phase is empty it should not be ready",
+			name: "When only InfrastructureReady is true (NodeHealthy absent) and phase is empty, it should not be ready",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Conditions: []metav1.Condition{
@@ -857,7 +857,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When only InfrastructureReady is false (NodeHealthy absent) it should not be ready even with phase Running",
+			name: "When only InfrastructureReady is false (NodeHealthy absent), it should not be ready even with phase Running",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Phase: string(capiv1.MachinePhaseRunning),
@@ -871,7 +871,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When only NodeHealthy is false (InfrastructureReady absent) it should not be ready even with phase Running",
+			name: "When only NodeHealthy is false (InfrastructureReady absent), it should not be ready even with phase Running",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Phase: string(capiv1.MachinePhaseRunning),
@@ -885,7 +885,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When Ready condition is false it should override phase Running",
+			name: "When Ready condition is false, it should override phase Running",
 			machine: &capiv1.Machine{
 				Status: capiv1.MachineStatus{
 					Phase: string(capiv1.MachinePhaseRunning),
@@ -899,7 +899,7 @@ func TestMachineToEndpointConditions(t *testing.T) {
 			wantTerm:  false,
 		},
 		{
-			name: "When machine has deletionTimestamp it should be terminating regardless of conditions",
+			name: "When machine has deletionTimestamp, it should be terminating regardless of conditions",
 			machine: func() *capiv1.Machine {
 				now := metav1.Now()
 				return &capiv1.Machine{
@@ -927,7 +927,12 @@ func TestMachineToEndpointConditions(t *testing.T) {
 	}
 }
 
-func TestKubevirtEndpointNodeLocality(t *testing.T) {
+func TestReconciler_ReconcileKubevirtPassthroughServiceEndpointsByIPFamily(t *testing.T) {
+	t.Run("When the VMI changes node, it should follow it with nodeName for both IP families and traffic policies", testEndpointNodeNameFollowsVMI)
+	t.Run("When the VMI terminates, it should keep nodeName", testEndpointNodeNameWhileVMITerminates)
+}
+
+func testEndpointNodeNameFollowsVMI(t *testing.T) {
 	g := NewWithT(t)
 	g.Expect(kubevirtv1.AddToScheme(scheme.Scheme)).To(Succeed())
 	g.Expect(discoveryv1.AddToScheme(scheme.Scheme)).To(Succeed())
@@ -962,7 +967,7 @@ func TestKubevirtEndpointNodeLocality(t *testing.T) {
 				if family == corev1.IPv6Protocol {
 					address = "2001:db8::1"
 				}
-				g.Expect(r.reconcileKubevirtPassthroughServiceEndpointsByIPFamily(t.Context(), machine, svc, family, []string{address}, nil)).To(Succeed())
+				g.Expect(r.reconcileKubevirtPassthroughServiceEndpointsByIPFamily(t.Context(), machine, svc, family, []string{address}, nil, nil)).To(Succeed())
 				slice := &discoveryv1.EndpointSlice{}
 				key := client.ObjectKey{Namespace: svc.Namespace, Name: svc.Name + "-" + machine.Name + "-" + strings.ToLower(string(family))}
 				g.Expect(r.kubevirtInfraClient.Get(t.Context(), key, slice)).To(Succeed())
@@ -1029,44 +1034,54 @@ func TestMachinesForVMI(t *testing.T) {
 	g.Expect(mapVMI(t.Context(), vmi)).To(BeEmpty())
 }
 
-func TestVMIPlacementChanged(t *testing.T) {
-	oldVMI := &kubevirtv1.VirtualMachineInstance{
-		Status: kubevirtv1.VirtualMachineInstanceStatus{NodeName: "node-a"},
+func TestVmiPlacementChanged(t *testing.T) {
+	vmiOn := func(node string) *kubevirtv1.VirtualMachineInstance {
+		return &kubevirtv1.VirtualMachineInstance{
+			Status: kubevirtv1.VirtualMachineInstanceStatus{NodeName: node},
+		}
 	}
 	now := metav1.Now()
-	for _, tc := range []struct {
-		name     string
-		node     string
-		deleting bool
-		want     bool
+	deleting := vmiOn("node-a")
+	deleting.DeletionTimestamp = &now
+	relabeled := vmiOn("node-a")
+	relabeled.Labels = map[string]string{"test": "changed"}
+	testCases := []struct {
+		name   string
+		oldVMI *kubevirtv1.VirtualMachineInstance
+		newVMI *kubevirtv1.VirtualMachineInstance
+		want   bool
 	}{
-		{name: "unchanged", node: "node-a"},
-		{name: "migration", node: "node-b", want: true},
-		{name: "placement lost", want: true},
-		{name: "deletion starts on same node", node: "node-a", deleting: true},
-	} {
+		{name: "When the VMI stays on its node, it should not report a change", oldVMI: vmiOn("node-a"), newVMI: vmiOn("node-a")},
+		{name: "When the VMI migrates to another node, it should report a change", oldVMI: vmiOn("node-a"), newVMI: vmiOn("node-b"), want: true},
+		{name: "When the VMI loses its node, it should report a change", oldVMI: vmiOn("node-a"), newVMI: vmiOn(""), want: true},
+		{name: "When the VMI gets scheduled, it should report a change", oldVMI: vmiOn(""), newVMI: vmiOn("node-a"), want: true},
+		{name: "When the VMI starts deleting on the same node, it should not report a change", oldVMI: vmiOn("node-a"), newVMI: deleting},
+		{name: "When only the VMI metadata changes, it should not report a change", oldVMI: vmiOn("node-a"), newVMI: relabeled},
+	}
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			g := NewWithT(t)
-			newVMI := oldVMI.DeepCopy()
-			newVMI.Status.NodeName = tc.node
-			if tc.deleting {
-				newVMI.DeletionTimestamp = &now
-			}
-			g.Expect(vmiPlacementChanged(event.UpdateEvent{ObjectOld: oldVMI, ObjectNew: newVMI})).To(Equal(tc.want))
+			g.Expect(vmiPlacementChanged(event.UpdateEvent{ObjectOld: tc.oldVMI, ObjectNew: tc.newVMI})).To(Equal(tc.want))
 		})
 	}
-	g := NewWithT(t)
-	unassigned := oldVMI.DeepCopy()
-	unassigned.Status.NodeName = ""
-	g.Expect(vmiPlacementChanged(event.UpdateEvent{ObjectOld: unassigned, ObjectNew: oldVMI})).To(BeTrue())
-	metadataOnly := oldVMI.DeepCopy()
-	metadataOnly.Labels = map[string]string{"test": "changed"}
-	g.Expect(vmiPlacementChanged(event.UpdateEvent{ObjectOld: oldVMI, ObjectNew: metadataOnly})).To(BeFalse())
+}
+
+func TestVmiPlacementPredicate(t *testing.T) {
+	scheduled := &kubevirtv1.VirtualMachineInstance{
+		Status: kubevirtv1.VirtualMachineInstanceStatus{NodeName: "node-a"},
+	}
+	unassigned := &kubevirtv1.VirtualMachineInstance{}
 	p := vmiPlacementPredicate()
-	g.Expect(p.Create(event.CreateEvent{Object: oldVMI})).To(BeTrue())
-	g.Expect(p.Create(event.CreateEvent{Object: unassigned})).To(BeFalse())
-	g.Expect(p.Delete(event.DeleteEvent{Object: oldVMI})).To(BeTrue())
-	g.Expect(p.Delete(event.DeleteEvent{Object: unassigned})).To(BeFalse())
+	t.Run("When a scheduled VMI is created or deleted, it should pass the event", func(t *testing.T) {
+		g := NewWithT(t)
+		g.Expect(p.Create(event.CreateEvent{Object: scheduled})).To(BeTrue())
+		g.Expect(p.Delete(event.DeleteEvent{Object: scheduled})).To(BeTrue())
+	})
+	t.Run("When an unscheduled VMI is created or deleted, it should drop the event", func(t *testing.T) {
+		g := NewWithT(t)
+		g.Expect(p.Create(event.CreateEvent{Object: unassigned})).To(BeFalse())
+		g.Expect(p.Delete(event.DeleteEvent{Object: unassigned})).To(BeFalse())
+	})
 }
 
 func BenchmarkMachinesForVMI(b *testing.B) {
@@ -1107,7 +1122,7 @@ func BenchmarkMachinesForVMI(b *testing.B) {
 	}
 }
 
-func TestKubevirtEndpointNodeLocalityWhileVMITerminates(t *testing.T) {
+func testEndpointNodeNameWhileVMITerminates(t *testing.T) {
 	g := NewWithT(t)
 	g.Expect(kubevirtv1.AddToScheme(scheme.Scheme)).To(Succeed())
 	g.Expect(discoveryv1.AddToScheme(scheme.Scheme)).To(Succeed())
@@ -1139,9 +1154,350 @@ func TestKubevirtEndpointNodeLocalityWhileVMITerminates(t *testing.T) {
 		}, vmi).Build(),
 		CreateOrUpdateProvider: &simpleCreateOrUpdater{},
 	}
-	g.Expect(r.reconcileKubevirtPassthroughServiceEndpointsByIPFamily(t.Context(), machine, svc, corev1.IPv4Protocol, []string{"192.0.2.1"}, nil)).To(Succeed())
+	g.Expect(r.reconcileKubevirtPassthroughServiceEndpointsByIPFamily(t.Context(), machine, svc, corev1.IPv4Protocol, []string{"192.0.2.1"}, nil, nil)).To(Succeed())
 	slice := &discoveryv1.EndpointSlice{}
 	g.Expect(r.kubevirtInfraClient.Get(t.Context(), client.ObjectKey{Namespace: svc.Namespace, Name: "local-machine-ipv4"}, slice)).To(Succeed())
 	g.Expect(slice.Endpoints).To(HaveLen(1))
 	g.Expect(slice.Endpoints[0].NodeName).To(Equal(ptr.To("infra-node-a")))
+}
+
+func TestReconciler_ReconcileKubevirtPassthroughService(t *testing.T) {
+	g := NewWithT(t)
+	g.Expect(kubevirtv1.AddToScheme(scheme.Scheme)).To(Succeed())
+	g.Expect(discoveryv1.AddToScheme(scheme.Scheme)).To(Succeed())
+	g.Expect(capiv1.AddToScheme(scheme.Scheme)).To(Succeed())
+
+	tenantSlice := func(name string, endpoints ...discoveryv1.Endpoint) *discoveryv1.EndpointSlice {
+		return &discoveryv1.EndpointSlice{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "tenant-ns",
+				Name:      name,
+				Labels:    map[string]string{discoveryv1.LabelServiceName: "tenant-svc"},
+			},
+			AddressType: discoveryv1.AddressTypeIPv4,
+			Endpoints:   endpoints,
+		}
+	}
+	tenantEndpoint := func(node string, ready, serving, terminating bool) discoveryv1.Endpoint {
+		return discoveryv1.Endpoint{
+			Addresses: []string{"10.128.0.10"},
+			NodeName:  ptr.To(node),
+			Conditions: discoveryv1.EndpointConditions{
+				Ready:       ptr.To(ready),
+				Serving:     ptr.To(serving),
+				Terminating: ptr.To(terminating),
+			},
+		}
+	}
+	mirrorLabels := map[string]string{
+		tenantServiceNameLabelKey:      "tenant-svc",
+		tenantServiceNamespaceLabelKey: "tenant-ns",
+		clusterNameLabelKey:            "cluster1",
+	}
+
+	testCases := []struct {
+		name           string
+		policy         corev1.ServiceExternalTrafficPolicy
+		labels         map[string]string
+		nodeRef        string
+		tenantSlices   []client.Object
+		wantEndpoints  int
+		wantConditions discoveryv1.EndpointConditions
+	}{
+		{
+			name:          "When the mirror is Local and the machine's node runs a ready tenant endpoint, it should add a ready endpoint",
+			policy:        corev1.ServiceExternalTrafficPolicyLocal,
+			labels:        mirrorLabels,
+			nodeRef:       "worker",
+			tenantSlices:  []client.Object{tenantSlice("a", tenantEndpoint("other", true, true, false)), tenantSlice("b", tenantEndpoint("worker", true, true, false))},
+			wantEndpoints: 1,
+			wantConditions: discoveryv1.EndpointConditions{
+				Ready: ptr.To(true), Serving: ptr.To(true), Terminating: ptr.To(false),
+			},
+		},
+		{
+			name:          "When the mirror is Local and tenant endpoints only run on other nodes, it should add no endpoint",
+			policy:        corev1.ServiceExternalTrafficPolicyLocal,
+			labels:        mirrorLabels,
+			nodeRef:       "worker",
+			tenantSlices:  []client.Object{tenantSlice("a", tenantEndpoint("other", true, true, false))},
+			wantEndpoints: 0,
+		},
+		{
+			name:          "When the mirror is Local and the machine's node only runs terminating tenant endpoints, it should keep a serving terminating endpoint",
+			policy:        corev1.ServiceExternalTrafficPolicyLocal,
+			labels:        mirrorLabels,
+			nodeRef:       "worker",
+			tenantSlices:  []client.Object{tenantSlice("a", tenantEndpoint("worker", false, true, true))},
+			wantEndpoints: 1,
+			wantConditions: discoveryv1.EndpointConditions{
+				Ready: ptr.To(false), Serving: ptr.To(true), Terminating: ptr.To(true),
+			},
+		},
+		{
+			name:          "When the mirror is Local and the machine's node only runs not ready tenant endpoints, it should add no endpoint",
+			policy:        corev1.ServiceExternalTrafficPolicyLocal,
+			labels:        mirrorLabels,
+			nodeRef:       "worker",
+			tenantSlices:  []client.Object{tenantSlice("a", tenantEndpoint("worker", false, false, false))},
+			wantEndpoints: 0,
+		},
+		{
+			name:          "When the mirror is Local and the machine has no node yet, it should add no endpoint",
+			policy:        corev1.ServiceExternalTrafficPolicyLocal,
+			labels:        mirrorLabels,
+			tenantSlices:  []client.Object{tenantSlice("a", tenantEndpoint("worker", true, true, false))},
+			wantEndpoints: 0,
+		},
+		{
+			name:          "When the mirror is Cluster, it should add the machine regardless of tenant endpoints",
+			policy:        corev1.ServiceExternalTrafficPolicyCluster,
+			labels:        mirrorLabels,
+			nodeRef:       "worker",
+			wantEndpoints: 1,
+			wantConditions: discoveryv1.EndpointConditions{
+				Ready: ptr.To(true), Serving: ptr.To(true), Terminating: ptr.To(false),
+			},
+		},
+		{
+			name:          "When a Local service carries no tenant service labels, it should add the machine regardless of tenant endpoints",
+			policy:        corev1.ServiceExternalTrafficPolicyLocal,
+			nodeRef:       "worker",
+			wantEndpoints: 1,
+			wantConditions: discoveryv1.EndpointConditions{
+				Ready: ptr.To(true), Serving: ptr.To(true), Terminating: ptr.To(false),
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			vm := &kubevirtv1.VirtualMachine{
+				TypeMeta:   metav1.TypeMeta{Kind: "VirtualMachine", APIVersion: kubevirtv1.GroupVersion.String()},
+				ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "vm-worker", UID: "vm-uid"},
+			}
+			vmi := &kubevirtv1.VirtualMachineInstance{
+				ObjectMeta: metav1.ObjectMeta{Namespace: vm.Namespace, Name: vm.Name},
+				Status:     kubevirtv1.VirtualMachineInstanceStatus{NodeName: "infra-node-a"},
+			}
+			machine := &capiv1.Machine{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "management", Name: "machine"},
+				Spec: capiv1.MachineSpec{
+					InfrastructureRef: capiv1.ContractVersionedObjectReference{Name: vm.Name},
+				},
+				Status: capiv1.MachineStatus{
+					Phase:     string(capiv1.MachinePhaseRunning),
+					NodeRef:   capiv1.MachineNodeReference{Name: tc.nodeRef},
+					Addresses: capiv1.MachineAddresses{{Type: capiv1.MachineInternalIP, Address: "192.0.2.1"}},
+				},
+			}
+			svc := &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{Namespace: vm.Namespace, Name: "mirror", Labels: tc.labels},
+				Spec: corev1.ServiceSpec{
+					ExternalTrafficPolicy: tc.policy,
+					IPFamilies:            []corev1.IPFamily{corev1.IPv4Protocol},
+					Ports:                 []corev1.ServicePort{{Name: "http", Protocol: corev1.ProtocolTCP, Port: 80, TargetPort: intstr.FromInt32(30080)}},
+				},
+			}
+			r := &reconciler{
+				client:                 fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(machine).Build(),
+				kubevirtInfraClient:    fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(vm, vmi).Build(),
+				tenantClient:           fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(tc.tenantSlices...).Build(),
+				CreateOrUpdateProvider: &simpleCreateOrUpdater{},
+			}
+			g.Expect(r.reconcileKubevirtPassthroughService(t.Context(), nil, client.ObjectKeyFromObject(machine), svc)).To(Succeed())
+
+			slice := &discoveryv1.EndpointSlice{}
+			g.Expect(r.kubevirtInfraClient.Get(t.Context(), client.ObjectKey{Namespace: svc.Namespace, Name: "mirror-machine-ipv4"}, slice)).To(Succeed())
+			g.Expect(slice.Endpoints).To(HaveLen(tc.wantEndpoints))
+			if tc.wantEndpoints == 0 {
+				return
+			}
+			g.Expect(slice.Endpoints[0].Addresses).To(Equal([]string{"192.0.2.1"}))
+			g.Expect(slice.Endpoints[0].NodeName).To(Equal(ptr.To("infra-node-a")))
+			g.Expect(slice.Endpoints[0].Conditions).To(Equal(tc.wantConditions))
+		})
+	}
+}
+
+func TestTenantLocalityRestrict(t *testing.T) {
+	machineConditions := func(ready, serving, terminating bool) discoveryv1.EndpointConditions {
+		return discoveryv1.EndpointConditions{Ready: ptr.To(ready), Serving: ptr.To(serving), Terminating: ptr.To(terminating)}
+	}
+	testCases := []struct {
+		name    string
+		local   tenantLocality
+		machine discoveryv1.EndpointConditions
+		want    discoveryv1.EndpointConditions
+	}{
+		{
+			name:    "When the machine and a tenant endpoint are ready, it should be ready",
+			local:   tenantLocality{ready: true, serving: true},
+			machine: machineConditions(true, true, false),
+			want:    machineConditions(true, true, false),
+		},
+		{
+			name:    "When only terminating tenant endpoints serve, it should be serving and terminating",
+			local:   tenantLocality{serving: true},
+			machine: machineConditions(true, true, false),
+			want:    machineConditions(false, true, true),
+		},
+		{
+			name:    "When the machine is deleting, it should stay terminating even with ready tenant endpoints",
+			local:   tenantLocality{ready: true, serving: true},
+			machine: machineConditions(false, true, true),
+			want:    machineConditions(false, true, true),
+		},
+		{
+			name:    "When the machine is not ready, it should not be ready even with ready tenant endpoints",
+			local:   tenantLocality{ready: true, serving: true},
+			machine: machineConditions(false, false, false),
+			want:    machineConditions(false, false, false),
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			g.Expect(tc.local.restrict(tc.machine)).To(Equal(tc.want))
+		})
+	}
+}
+
+func TestTenantEndpointsByNode(t *testing.T) {
+	g := NewWithT(t)
+	slices := []discoveryv1.EndpointSlice{
+		{Endpoints: []discoveryv1.Endpoint{
+			{NodeName: ptr.To("a"), Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(false), Serving: ptr.To(true), Terminating: ptr.To(true)}},
+			{NodeName: ptr.To("b"), Conditions: discoveryv1.EndpointConditions{}},
+			{Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)}},
+			{NodeName: ptr.To("c"), Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(false)}},
+		}},
+		{Endpoints: []discoveryv1.Endpoint{
+			{NodeName: ptr.To("a"), Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true), Serving: ptr.To(true)}},
+		}},
+	}
+	g.Expect(tenantEndpointsByNode(slices)).To(Equal(map[string]tenantLocality{
+		"a": {ready: true, serving: true},
+		"b": {ready: true, serving: true},
+		"c": {},
+	}))
+}
+
+func TestMachinesForTenantEndpointSlice(t *testing.T) {
+	g := NewWithT(t)
+	g.Expect(capiv1.AddToScheme(scheme.Scheme)).To(Succeed())
+	hcp := &hyperv1.HostedControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "management", Name: "hcp", Labels: map[string]string{clusterNameLabelKey: "cluster1"}},
+		Spec: hyperv1.HostedControlPlaneSpec{
+			Platform: hyperv1.PlatformSpec{Type: hyperv1.KubevirtPlatform, Kubevirt: &hyperv1.KubevirtPlatformSpec{}},
+		},
+	}
+	mirror := func(name, tenantName, cluster string, policy corev1.ServiceExternalTrafficPolicy) *corev1.Service {
+		return &corev1.Service{
+			ObjectMeta: metav1.ObjectMeta{Namespace: hcp.Namespace, Name: name, Labels: map[string]string{
+				tenantServiceNameLabelKey:      tenantName,
+				tenantServiceNamespaceLabelKey: "tenant-ns",
+				clusterNameLabelKey:            cluster,
+			}},
+			Spec: corev1.ServiceSpec{ExternalTrafficPolicy: policy},
+		}
+	}
+	r := &reconciler{
+		client: fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(
+			&capiv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: hcp.Namespace, Name: "machine-1"}},
+			&capiv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: hcp.Namespace, Name: "machine-2"}},
+		).Build(),
+		kubevirtInfraClient: fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(
+			mirror("local", "local-svc", "cluster1", corev1.ServiceExternalTrafficPolicyLocal),
+			mirror("cluster", "cluster-svc", "cluster1", corev1.ServiceExternalTrafficPolicyCluster),
+			mirror("other-cluster", "other-svc", "cluster2", corev1.ServiceExternalTrafficPolicyLocal),
+		).Build(),
+	}
+	mapSlice := r.machinesForTenantEndpointSlice(hcp)
+	slice := func(namespace, service string) *discoveryv1.EndpointSlice {
+		s := &discoveryv1.EndpointSlice{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: service + "-abc"}}
+		if service != "" {
+			s.Labels = map[string]string{discoveryv1.LabelServiceName: service}
+		}
+		return s
+	}
+	g.Expect(mapSlice(t.Context(), slice("tenant-ns", "local-svc"))).To(ConsistOf(
+		reconcile.Request{NamespacedName: types.NamespacedName{Namespace: hcp.Namespace, Name: "machine-1"}},
+		reconcile.Request{NamespacedName: types.NamespacedName{Namespace: hcp.Namespace, Name: "machine-2"}},
+	))
+	g.Expect(mapSlice(t.Context(), slice("other-ns", "local-svc"))).To(BeEmpty())
+	g.Expect(mapSlice(t.Context(), slice("tenant-ns", "cluster-svc"))).To(BeEmpty())
+	g.Expect(mapSlice(t.Context(), slice("tenant-ns", "other-svc"))).To(BeEmpty())
+	g.Expect(mapSlice(t.Context(), slice("tenant-ns", ""))).To(BeEmpty())
+}
+
+func TestTenantEndpointPlacementPredicate(t *testing.T) {
+	oldSlice := &discoveryv1.EndpointSlice{Endpoints: []discoveryv1.Endpoint{{
+		Addresses:  []string{"10.128.0.10"},
+		NodeName:   ptr.To("a"),
+		Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)},
+	}}}
+	testCases := []struct {
+		name   string
+		mutate func(*discoveryv1.EndpointSlice)
+		want   bool
+	}{
+		{name: "When only an address changes, it should drop the event", mutate: func(s *discoveryv1.EndpointSlice) { s.Endpoints[0].Addresses = []string{"10.128.0.11"} }},
+		{name: "When an endpoint moves node, it should pass the event", mutate: func(s *discoveryv1.EndpointSlice) { s.Endpoints[0].NodeName = ptr.To("b") }, want: true},
+		{name: "When an endpoint turns not ready, it should pass the event", mutate: func(s *discoveryv1.EndpointSlice) { s.Endpoints[0].Conditions.Ready = ptr.To(false) }, want: true},
+		{name: "When an endpoint is added on another node, it should pass the event", mutate: func(s *discoveryv1.EndpointSlice) {
+			s.Endpoints = append(s.Endpoints, discoveryv1.Endpoint{NodeName: ptr.To("b")})
+		}, want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			newSlice := oldSlice.DeepCopy()
+			tc.mutate(newSlice)
+			g.Expect(tenantEndpointPlacementPredicate().Update(event.UpdateEvent{ObjectOld: oldSlice, ObjectNew: newSlice})).To(Equal(tc.want))
+		})
+	}
+}
+
+func TestTrimTenantEndpointSlice(t *testing.T) {
+	g := NewWithT(t)
+	slice := &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:       "tenant-ns",
+			Name:            "svc-abc",
+			UID:             "uid",
+			ResourceVersion: "42",
+			Labels:          map[string]string{discoveryv1.LabelServiceName: "svc", discoveryv1.LabelManagedBy: "endpointslice-controller.k8s.io"},
+			Annotations:     map[string]string{"a": "b"},
+			ManagedFields:   []metav1.ManagedFieldsEntry{{Manager: "kube-controller-manager"}},
+		},
+		AddressType: discoveryv1.AddressTypeIPv4,
+		Endpoints: []discoveryv1.Endpoint{{
+			Addresses:  []string{"10.128.0.10"},
+			NodeName:   ptr.To("worker"),
+			TargetRef:  &corev1.ObjectReference{Kind: "Pod", Name: "pod"},
+			Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)},
+		}},
+		Ports: []discoveryv1.EndpointPort{{Port: ptr.To[int32](8080)}},
+	}
+	trimmed, err := trimTenantEndpointSlice(slice)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(trimmed).To(Equal(&discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:       "tenant-ns",
+			Name:            "svc-abc",
+			UID:             "uid",
+			ResourceVersion: "42",
+			Labels:          map[string]string{discoveryv1.LabelServiceName: "svc"},
+		},
+		AddressType: discoveryv1.AddressTypeIPv4,
+		Endpoints: []discoveryv1.Endpoint{{
+			NodeName:   ptr.To("worker"),
+			Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)},
+		}},
+	}))
+	other := &corev1.Service{}
+	passthrough, err := trimTenantEndpointSlice(other)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(passthrough).To(BeIdenticalTo(other))
 }
