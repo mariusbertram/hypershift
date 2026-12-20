@@ -3,7 +3,6 @@ package machine
 import (
 	"context"
 	"fmt"
-	"maps"
 
 	hyperv1 "github.com/openshift/hypershift/api/hypershift/v1beta1"
 	"github.com/openshift/hypershift/control-plane-operator/hostedclusterconfigoperator/operator"
@@ -14,7 +13,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/workqueue"
 
 	capiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -32,7 +33,14 @@ import (
 )
 
 const (
-	machineInfraRefIndex           = "spec.infrastructureRef.name"
+	machineInfraRefIndex = "spec.infrastructureRef.name"
+	machineNodeRefIndex  = "status.nodeRef.name"
+	// mirrorTenantServiceIndex indexes infra mirror Services by the
+	// namespace/name of their tenant Service.
+	mirrorTenantServiceIndex = "tenantService"
+	// endpointSliceServiceIndex indexes tenant EndpointSlices by the
+	// namespace/name of their Service.
+	endpointSliceServiceIndex      = "service"
 	tenantServiceNameLabelKey      = "cluster.x-k8s.io/tenant-service-name"
 	tenantServiceNamespaceLabelKey = "cluster.x-k8s.io/tenant-service-namespace"
 	clusterNameLabelKey            = "cluster.x-k8s.io/cluster-name"
@@ -93,6 +101,9 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 	if err != nil {
 		return fmt.Errorf("failed building kubevirt infra cache: %w", err)
 	}
+	if err := kubevirtInfraCache.IndexField(ctx, &corev1.Service{}, mirrorTenantServiceIndex, mirrorTenantServiceKeys); err != nil {
+		return fmt.Errorf("failed to index kubevirt services by tenant service: %w", err)
+	}
 	// if kubevirt infra config is not used, it is being set the same as the mgmt config
 	kubevirtInfraClientRestConfig := opts.KubevirtInfraConfig
 	kubevirtInfraClientRestConfig.WarningHandler = rest.NoWarnings{}
@@ -118,6 +129,9 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 	if err != nil {
 		return fmt.Errorf("failed building tenant endpoint slice cache: %w", err)
 	}
+	if err := tenantCache.IndexField(ctx, &discoveryv1.EndpointSlice{}, endpointSliceServiceIndex, endpointSliceServiceKeys); err != nil {
+		return fmt.Errorf("failed to index tenant endpoint slices by service: %w", err)
+	}
 	if err := opts.Manager.Add(tenantCache); err != nil {
 		return fmt.Errorf("failed adding tenant endpoint slice cache: %w", err)
 	}
@@ -136,6 +150,9 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 
 	if err := opts.CPCluster.GetFieldIndexer().IndexField(ctx, &capiv1.Machine{}, machineInfraRefIndex, machineInfraRefKeys); err != nil {
 		return fmt.Errorf("failed to index machines by infrastructure reference: %w", err)
+	}
+	if err := opts.CPCluster.GetFieldIndexer().IndexField(ctx, &capiv1.Machine{}, machineNodeRefIndex, machineNodeRefKeys); err != nil {
+		return fmt.Errorf("failed to index machines by node reference: %w", err)
 	}
 
 	if err := c.Watch(source.Kind[client.Object](opts.CPCluster.GetCache(), &capiv1.Machine{}, &handler.EnqueueRequestForObject{})); err != nil {
@@ -166,9 +183,9 @@ func Setup(ctx context.Context, opts *operator.HostedClusterConfigOperatorConfig
 		return fmt.Errorf("failed to watch kubevirt services: %w", err)
 	}
 
-	// Reconcile the Machines when the tenant endpoints of a Service with an
-	// externalTrafficPolicy Local mirror change node or readiness.
-	if err := c.Watch(source.Kind[client.Object](tenantCache, &discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.machinesForTenantEndpointSlice(hcp)), tenantEndpointPlacementPredicate())); err != nil {
+	// Reconcile the Machines on the tenant nodes whose endpoints of a Service
+	// with an externalTrafficPolicy Local mirror changed.
+	if err := c.Watch(source.Kind[client.Object](tenantCache, &discoveryv1.EndpointSlice{}, r.tenantEndpointSliceHandler(hcp))); err != nil {
 		return fmt.Errorf("failed to watch tenant endpoint slices: %w", err)
 	}
 
@@ -243,46 +260,142 @@ func (r *reconciler) allMachines(ctx context.Context) []reconcile.Request {
 	return requests
 }
 
-// machinesForTenantEndpointSlice requeues every Machine when a tenant
-// EndpointSlice belongs to a Service whose mirror needs tenant endpoint
-// locality, since the change can add or remove any Machine's endpoint.
-func (r *reconciler) machinesForTenantEndpointSlice(hcp *hyperv1.HostedControlPlane) handler.MapFunc {
-	return func(ctx context.Context, obj client.Object) []reconcile.Request {
-		serviceName := obj.GetLabels()[discoveryv1.LabelServiceName]
-		if serviceName == "" {
-			return nil
+// tenantEndpointSliceHandler requeues the Machines a tenant EndpointSlice
+// event can add to or remove from a Local mirror.
+func (r *reconciler) tenantEndpointSliceHandler(hcp *hyperv1.HostedControlPlane) handler.EventHandler {
+	enqueue := func(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request], oldObj, newObj client.Object) {
+		for _, request := range r.machinesForTenantEndpointChange(ctx, hcp, oldObj, newObj) {
+			q.Add(request)
 		}
-		services := &corev1.ServiceList{}
-		if err := r.kubevirtInfraClient.List(ctx, services, client.InNamespace(kubevirtInfraNamespace(hcp)), client.MatchingLabels{
-			tenantServiceNameLabelKey:      serviceName,
-			tenantServiceNamespaceLabelKey: obj.GetNamespace(),
-			clusterNameLabelKey:            hcp.Labels[clusterNameLabelKey],
-		}); err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "failed listing kubevirt services at tenant endpoint slice watch function")
-			return nil
-		}
-		for i := range services.Items {
-			if requiresTenantEndpointLocality(&services.Items[i]) {
-				return r.allMachines(ctx)
-			}
-		}
-		return nil
+	}
+	return handler.Funcs{
+		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			enqueue(ctx, q, nil, e.Object)
+		},
+		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			enqueue(ctx, q, e.ObjectOld, e.ObjectNew)
+		},
+		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			enqueue(ctx, q, e.Object, nil)
+		},
+		GenericFunc: func(ctx context.Context, e event.GenericEvent, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+			enqueue(ctx, q, nil, e.Object)
+		},
 	}
 }
 
-// tenantEndpointPlacementPredicate drops tenant EndpointSlice updates that do
-// not change on which nodes the Service has ready or serving endpoints.
-func tenantEndpointPlacementPredicate() predicate.Predicate {
-	return predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			oldSlice, okOld := e.ObjectOld.(*discoveryv1.EndpointSlice)
-			newSlice, okNew := e.ObjectNew.(*discoveryv1.EndpointSlice)
-			if !okOld || !okNew {
-				return true
-			}
-			return !maps.Equal(tenantEndpointsByNode([]discoveryv1.EndpointSlice{*oldSlice}), tenantEndpointsByNode([]discoveryv1.EndpointSlice{*newSlice}))
-		},
+// tenantSliceSummary is what a tenant EndpointSlice contributes to endpoint
+// locality: its Service, IP family and endpoints by node.
+type tenantSliceSummary struct {
+	namespace   string
+	serviceName string
+	addressType discoveryv1.AddressType
+	byNode      map[string]tenantLocality
+}
+
+func summarizeTenantSlice(obj client.Object) *tenantSliceSummary {
+	slice, ok := obj.(*discoveryv1.EndpointSlice)
+	if !ok || slice == nil || slice.Labels[discoveryv1.LabelServiceName] == "" {
+		return nil
 	}
+	summary := &tenantSliceSummary{
+		namespace:   slice.Namespace,
+		serviceName: slice.Labels[discoveryv1.LabelServiceName],
+		addressType: slice.AddressType,
+		byNode:      map[string]tenantLocality{},
+	}
+	addTenantEndpointsByNode(summary.byNode, slice)
+	return summary
+}
+
+// machinesForTenantEndpointChange returns the Machines on the tenant nodes
+// whose endpoints changed between oldObj and newObj, either of which may be
+// nil, for a Service that has a Local mirror. When the slice moves to another
+// Service, every node of the former and new Service is affected.
+func (r *reconciler) machinesForTenantEndpointChange(ctx context.Context, hcp *hyperv1.HostedControlPlane, oldObj, newObj client.Object) []reconcile.Request {
+	oldSummary, newSummary := summarizeTenantSlice(oldObj), summarizeTenantSlice(newObj)
+	nodes := sets.New[string]()
+	sameService := oldSummary != nil && newSummary != nil &&
+		oldSummary.namespace == newSummary.namespace &&
+		oldSummary.serviceName == newSummary.serviceName &&
+		oldSummary.addressType == newSummary.addressType
+	if sameService {
+		for node := range oldSummary.byNode {
+			if oldSummary.byNode[node] != newSummary.byNode[node] {
+				nodes.Insert(node)
+			}
+		}
+		for node := range newSummary.byNode {
+			if oldSummary.byNode[node] != newSummary.byNode[node] {
+				nodes.Insert(node)
+			}
+		}
+		if nodes.Len() == 0 || !r.hasLocalMirror(ctx, hcp, newSummary) {
+			return nil
+		}
+	} else {
+		for _, summary := range []*tenantSliceSummary{oldSummary, newSummary} {
+			if summary != nil && len(summary.byNode) > 0 && r.hasLocalMirror(ctx, hcp, summary) {
+				nodes.Insert(sets.KeySet(summary.byNode).UnsortedList()...)
+			}
+		}
+	}
+
+	var requests []reconcile.Request
+	for _, node := range sets.List(nodes) {
+		machineList := &capiv1.MachineList{}
+		if err := r.client.List(ctx, machineList, client.InNamespace(hcp.Namespace), client.MatchingFields{machineNodeRefIndex: node}); err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "failed listing machines at tenant endpoint slice watch function", "node", node)
+			continue
+		}
+		for _, machine := range machineList.Items {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&machine)})
+		}
+	}
+	return requests
+}
+
+// hasLocalMirror reports whether the tenant Service of a slice has a mirror
+// Service that needs tenant endpoint locality.
+func (r *reconciler) hasLocalMirror(ctx context.Context, hcp *hyperv1.HostedControlPlane, summary *tenantSliceSummary) bool {
+	services := &corev1.ServiceList{}
+	if err := r.kubevirtInfraClient.List(ctx, services, client.InNamespace(kubevirtInfraNamespace(hcp)),
+		client.MatchingFields{mirrorTenantServiceIndex: summary.namespace + "/" + summary.serviceName},
+		client.MatchingLabels{clusterNameLabelKey: hcp.Labels[clusterNameLabelKey]},
+	); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "failed listing kubevirt services at tenant endpoint slice watch function")
+		return false
+	}
+	for i := range services.Items {
+		if requiresTenantEndpointLocality(&services.Items[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func mirrorTenantServiceKeys(obj client.Object) []string {
+	name, namespace := obj.GetLabels()[tenantServiceNameLabelKey], obj.GetLabels()[tenantServiceNamespaceLabelKey]
+	if name == "" || namespace == "" {
+		return nil
+	}
+	return []string{namespace + "/" + name}
+}
+
+func endpointSliceServiceKeys(obj client.Object) []string {
+	name := obj.GetLabels()[discoveryv1.LabelServiceName]
+	if name == "" {
+		return nil
+	}
+	return []string{obj.GetNamespace() + "/" + name}
+}
+
+func machineNodeRefKeys(obj client.Object) []string {
+	machine, ok := obj.(*capiv1.Machine)
+	if !ok || !machine.Status.NodeRef.IsDefined() {
+		return nil
+	}
+	return []string{machine.Status.NodeRef.Name}
 }
 
 // trimTenantEndpointSlice keeps only what endpoint locality needs, so caching
